@@ -165,9 +165,8 @@ void initGyroFilters(gyroFilters_t *gyroFilters) {
 // applies gyro filters to all axis of the gyro
 void gyroFiltersApply(gyroFilters_t *gyroFilters, float gyro[]) {
   for (int axis = 0; axis < AXIS_COUNT; axis++) {
-    for (int motor = 0; motor < MOTOR_COUNT; motor++) { // rpm filter
-      gyro[axis] = rpmFilterApply(&gyroFilters->rpmFilter, axis, gyro[axis]);
-    }
+    // rpmFilterApply() already loops over every motor, so it must only be called once per axis
+    gyro[axis] = rpmFilterApply(&gyroFilters->rpmFilter, axis, gyro[axis]); // rpm filter
     gyro[axis] = pt1FilterApply(&gyroFilters->lowpassFilter[axis], gyro[axis]); // lowpass filter
   }
 
@@ -205,7 +204,7 @@ void initRCFilters(rcFilters_t *rcFilters) {
   for (int channel = 0; channel < 4; channel++) { // initialize all lowpass filters for each axis
     pt3FilterInit(
       &rcFilters->lowpassFilter[channel], 
-      20.0f, // Filter cutoff 
+      50.0f, // Filter cutoff, QUAD: raised from 20 Hz to reduce stick lag
       DT // dT
     );
   }

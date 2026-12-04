@@ -112,7 +112,9 @@ float acc_bias[AXIS_COUNT] = {
 #define MAX_MOTOR_COUNT 6 // don't change this
 #define MOTOR_COUNT 4 // set to your motor count
 
-#define POLE_COUNT 12 // the number of magnets in the motor, must be accurate to get accurate RPM data
+#define POLE_COUNT 12 // QUAD TODO: set to your new motors' magnet count (many 5-inch quad motors are 14), must be accurate for the RPM filter
+
+#define MOTOR_IDLE 0.05f // QUAD: minimum motor output while armed, raise if motors stall at idle
 
 // TODO rename to match motor function, IE MOTOR_FRONT_LEFT
 #define MOTOR_BL 0 // rename to match where the motor is or its function

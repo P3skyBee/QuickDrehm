@@ -56,7 +56,7 @@ void setup() {
   initRcScalers(rcScalers);
 
   // Initilize the servoScales
-  initServos(servoScales);
+  // initServos(servoScales); // QUAD: no servos on a fixed-motor quad
   
   // Initilize the attitudePid
   attitudePidInit(&attitudePid);
@@ -188,10 +188,10 @@ void loop() {
   */
 
   // will only filter the first 4 channels and not switch channels
-  rcFiltersApply(&rcFilters, rc_channels);
+  rcFiltersApply(&rcFilters, rc_channels); // QUAD: was being called twice per loop, once is correct
 
-  rcFiltersApply(&rcFilters, rc_channels);
-  float transition_amount = slewFilterApply(&transitionSlew, rc_channels[RC_TRANSITION]);
+  // QUAD: transition is unused on a quad, applyTransition() always returns the multirotor value
+  // float transition_amount = slewFilterApply(&transitionSlew, rc_channels[RC_TRANSITION]);
 
 //===============================================CREATE SETPOINTS FOR PID CONTROLLER===================================================//
 
@@ -216,13 +216,15 @@ void loop() {
     // with thrust vectoring fixed wing setpoint above 80 deg for yaw is possible
     // be careful setting the max setpoint above 300 for pitch and roll on fixed wing as they have trouble rotating that fast
 
-    float max_rotation = 300.0f;
+    // QUAD: FPV acro rates, much higher than the VTOL's 300 deg/s. Tune to taste.
+    float max_rotation_rp = 700.0f; // roll and pitch deg/sec
+    float max_rotation_yaw = 400.0f; // yaw deg/sec
 
-    setpoints_rpy[AXIS_ROLL] = rcCurve(rc_channels[RC_ROLL], 0.5f, max_rotation); // scaled value, expo, max rotation deg/sec
-    setpoints_rpy[AXIS_PITCH] = rcCurve(rc_channels[RC_PITCH], 0.5f, max_rotation); // scaled value, expo, max rotation deg/sec
+    setpoints_rpy[AXIS_ROLL] = rcCurve(rc_channels[RC_ROLL], 0.5f, max_rotation_rp); // scaled value, expo, max rotation deg/sec
+    setpoints_rpy[AXIS_PITCH] = rcCurve(rc_channels[RC_PITCH], 0.5f, max_rotation_rp); // scaled value, expo, max rotation deg/sec
 
     // yaw is set to negative rc_channels positive gyro yaw is to the left we want stick movements to the right to be positive
-    setpoints_rpy[AXIS_YAW] = -rcCurve(rc_channels[RC_YAW], 0.5f, max_rotation); // scaled value, expo, max rotation deg/sec
+    setpoints_rpy[AXIS_YAW] = -rcCurve(rc_channels[RC_YAW], 0.5f, max_rotation_yaw); // scaled value, expo, max rotation deg/sec
   }
 
 //===============================================MODIFY SETPOINTS DURING FAILSAFE===================================================//
@@ -233,14 +235,12 @@ void loop() {
     rc_channels[RC_THROTTLE] = 0.0f; // Unless you really know what you are doing set throttle to 0
     // rc_channels[RC_ARM] = 0.0f; // no need to disarm unless you don't to recover from failsafe already armed
 
-    // put your fixed wing into attitude mode and slowly turn it to the right while failsafed
-    // really only works for fixed wing aircraft
-    rc_channels[RC_MODE] = 1.0f; // set the aircraft to angle mode
-    setpoints_rpy[AXIS_ROLL] = 25.0; // tilt right slightly to help turn
-    setpoints_rpy[AXIS_PITCH] = 5.0; // pitch down to help keep some airspeed and prevent stalling
-
-    // yaw is set to negative rc_channels positive gyro yaw is to the left we want to turn right
-    setpoints_rpy[AXIS_YAW] = -25.0; // coordinate the turn
+    // QUAD: the plane-style slow turn is removed. On failsafe the motors are shut off further down
+    // (same behaviour as Betaflight's default drop). Level the craft in angle mode while the signal is lost.
+    rc_channels[RC_MODE] = 1.0f; // angle mode
+    setpoints_rpy[AXIS_ROLL] = 0.0f;
+    setpoints_rpy[AXIS_PITCH] = 0.0f;
+    setpoints_rpy[AXIS_YAW] = 0.0f;
   };
 
 //=========================================================PID CONTROLLERS=========================================================//
@@ -249,20 +249,22 @@ void loop() {
 // TODO enable and finish the below code when getting ready for transition flights
 
   // update pid values based on flight mode
-  float roll_kp = applyTransition(65.0f, 22.0f);
-  float roll_ki = applyTransition(60.0f, 20.0f);
-  float roll_kd = applyTransition(40.0f, 13.0f);
-  float roll_kff = applyTransition(0.0f, 4.0f);
+  // QUAD: starting gains, about 25% below the VTOL hover values (65/60/40) because a light quad has far more
+  // control authority per unit of PID. Raise them gradually in flight. fixed wing values were removed.
+  float roll_kp = 50.0f;
+  float roll_ki = 45.0f;
+  float roll_kd = 30.0f;
+  float roll_kff = 0.0f;
 
-  float pitch_kp = applyTransition(65.0f, 22.0f);
-  float pitch_ki = applyTransition(60.0f, 20.0f);
-  float pitch_kd = applyTransition(45.0f, 15.0f);
-  float pitch_kff = applyTransition(0.0f, 4.0f);
+  float pitch_kp = 50.0f;
+  float pitch_ki = 45.0f;
+  float pitch_kd = 34.0f;
+  float pitch_kff = 0.0f;
 
-  float yaw_kp = applyTransition(65.0f, 22.0f);
-  float yaw_ki = applyTransition(60.0f, 20.0f);
-  float yaw_kd = applyTransition(5.0f, 2.0f);
-  float yaw_kff = applyTransition(0.0f, 4.0f);
+  float yaw_kp = 50.0f;
+  float yaw_ki = 45.0f;
+  float yaw_kd = 5.0f;
+  float yaw_kff = 0.0f;
 
   updatePids( 
     &ratePid,
@@ -279,6 +281,11 @@ void loop() {
     yaw_kd,
     yaw_kff
   );
+
+  // QUAD: motors idle while armed, so stop the I term building up while the throttle is down on the ground
+  if (rc_channels[RC_THROTTLE] < 0.05f) {
+    ratePidReset(&ratePid);
+  }
 
   float pidSums[AXIS_COUNT] = {0.0f, 0.0f, 0.0f}; // will be used in the mixer
   if (rc_channels[RC_MODE] > 0.55) { // lets call aux1 angle mode for now, you can rename it later
@@ -339,7 +346,7 @@ void loop() {
   // Get arming status
   bool armed = armedStatus(rc_channels[RC_THROTTLE], rc_channels[RC_ARM]); // Check if you are armed
 
-  if (armed == false) { // DISARM Set all your motor and servo commands to disarm values.
+  if (armed == false || failsafe) { // DISARM (or QUAD: failsafe) Set all your motor and servo commands to disarm values.
     ratePidReset(&ratePid); // reset PID controller to prevent iterm windup while not flying
 
     // Set all motors to 0.0
@@ -355,10 +362,11 @@ void loop() {
     }
   }
 
-  sendServoCommands(
-    servoScales, // scales servo commands from degrees to servo units
-    servo_commands // servo commands in degrees
-  );
+  // QUAD: no servos on a fixed-motor quad
+  // sendServoCommands(
+  //   servoScales, // scales servo commands from degrees to servo units
+  //   servo_commands // servo commands in degrees
+  // );
 
   float motor_rpms[MOTOR_COUNT];
   // Command motors
@@ -392,47 +400,48 @@ void controlMixer(float rc_channels[], float pidSums[], float motor_commands[], 
   // Positive pitch = pitch down
   // Positive yaw = yaw left
 
-  //MULTI ROTOR VALUES
+  // QUAD: standard X quad, props in. FR and BL spin clockwise, FL and BR spin counter-clockwise (seen from above).
+  // If your motor directions differ, flip the yaw signs below.
+  float roll = pidSums[AXIS_ROLL];
+  float pitch = pidSums[AXIS_PITCH];
+  float yaw = pidSums[AXIS_YAW];
 
-  //MOTORS
-  float mr_fl_m = throttle -  pidSums[AXIS_PITCH] - pidSums[AXIS_YAW] * 0.2f + pidSums[AXIS_ROLL];
-  float mr_bl_m = throttle +  pidSums[AXIS_PITCH] - pidSums[AXIS_YAW] * 0.2f + pidSums[AXIS_ROLL];
-  float mr_fr_m = throttle -  pidSums[AXIS_PITCH] + pidSums[AXIS_YAW] * 0.2f - pidSums[AXIS_ROLL];
-  float mr_br_m = throttle + pidSums[AXIS_PITCH] + pidSums[AXIS_YAW] * 0.2f - pidSums[AXIS_ROLL];
-  
-  //SERVOS
-  float mr_fr_s = pidSums[AXIS_YAW] * 40.0f -90.0f; 
-  float mr_fl_s = -pidSums[AXIS_YAW] * 40.0f -90.0f; 
-  float mr_bl_s = -pidSums[AXIS_YAW] * 40.0f -90.0f; 
-  float mr_br_s = pidSums[AXIS_YAW] * 40.0f -90.0f; 
+  float m[MOTOR_COUNT];
+  m[MOTOR_FL] = throttle + roll - pitch - yaw;
+  m[MOTOR_BL] = throttle + roll + pitch + yaw;
+  m[MOTOR_FR] = throttle - roll - pitch + yaw;
+  m[MOTOR_BR] = throttle - roll + pitch - yaw;
 
+  // Keep every motor between MOTOR_IDLE and 1.0 without losing the differences between motors.
+  // If the spread is too big to fit, scale it down, otherwise shift all motors up or down together.
+  float hi = fmaxf(fmaxf(m[0], m[1]), fmaxf(m[2], m[3]));
+  float lo = fminf(fminf(m[0], m[1]), fminf(m[2], m[3]));
+  float range = hi - lo;
+  float available = 1.0f - MOTOR_IDLE;
+  if (range > available) {
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+      m[i] = MOTOR_IDLE + (m[i] - lo) / range * available;
+    }
+  } else {
+    float shift = 0.0f;
+    if (lo < MOTOR_IDLE) {
+      shift = MOTOR_IDLE - lo;
+    } else if (hi > 1.0f) {
+      shift = 1.0f - hi;
+    }
+    for (int i = 0; i < MOTOR_COUNT; i++) {
+      m[i] += shift;
+    }
+  }
 
-  //FIXED WING VALUES
+  for (int i = 0; i < MOTOR_COUNT; i++) {
+    motor_commands[i] = m[i];
+  }
 
-  //MOTORS
-  float fw_fl_m = throttle - pidSums[AXIS_YAW] * 0.2f;
-  float fw_bl_m = throttle - pidSums[AXIS_YAW] * 0.2f;
-  float fw_fr_m = throttle + pidSums[AXIS_YAW] * 0.2f;
-  float fw_br_m = throttle + pidSums[AXIS_YAW] * 0.2f;
-  
-  //SERVOS
-  float fw_fr_s = pidSums[AXIS_PITCH] * 150.0f + pidSums[AXIS_ROLL] * 150.0f; 
-  float fw_fl_s = pidSums[AXIS_PITCH] * 150.0f - pidSums[AXIS_ROLL] * 150.0f; 
-  float fw_bl_s = -pidSums[AXIS_PITCH] * 150.0f - pidSums[AXIS_ROLL] * 150.0f; 
-  float fw_br_s = -pidSums[AXIS_PITCH] * 150.0f + pidSums[AXIS_ROLL] * 150.0f; 
-
-
-
-  motor_commands[MOTOR_FL] = applyTransition(mr_fl_m, fw_fl_m);
-  motor_commands[MOTOR_BL] = applyTransition(mr_bl_m, fw_bl_m);
-  motor_commands[MOTOR_FR] = applyTransition(mr_fr_m, fw_fr_m);
-  motor_commands[MOTOR_BR] = applyTransition(mr_br_m, fw_br_m);
-  
-
-  servo_commands[SERVO_FR] = applyTransition(mr_fr_s, fw_fr_s);
-  servo_commands[SERVO_FL] = applyTransition(mr_fl_s, fw_fl_s);
-  servo_commands[SERVO_BL] = applyTransition(mr_bl_s, fw_bl_s);
-  servo_commands[SERVO_BR] = applyTransition(mr_br_s, fw_br_s);
+  // QUAD: no servos
+  for (int i = 0; i < SERVO_COUNT; i++) {
+    servo_commands[i] = 0.0f;
+  }
 }
 
 // DESCRIPTION: Arming occurs when arm switch is switched from low to high twice in the span of a second.
@@ -494,14 +503,12 @@ bool motorCutStatus(float throttle) {
 
       Modify this to your liking. Potentially add a switch instead of throttle to do this.
   */
-  if (throttle < 0.01f) {
-    return true;
-  } else {
-    return false;
-  }
+  // QUAD: no cut on low throttle, a quad needs to keep spinning at idle while armed.
+  // Motors are still zeroed when disarmed or on failsafe. Wire a switch in here for a "turtle/kill" mode if wanted.
+  return false;
 }
 // first value is the multirotor value, second is the fixed wing value
 float applyTransition(float multirotor_value, float fixed_wing_value) {
-    float transition = transitionSlew.state;
-    return fixed_wing_value * transition + (1.0f - transition) * multirotor_value;
+    // QUAD: always multirotor, there is no transition. Kept so the old VTOL code still compiles.
+    return multirotor_value;
 }
